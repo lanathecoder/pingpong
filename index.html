@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Pro Ping-Pong Game</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #111;
+      font-family: Arial, sans-serif;
+    }
+    canvas {
+      display: block;
+      margin: auto;
+      background: #222;
+    }
+    #overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      color: white;
+      font-size: 48px;
+      text-align: center;
+      pointer-events: none;
+    }
+    #restartBtn {
+      margin-top: 20px;
+      padding: 12px 24px;
+      font-size: 20px;
+      border: none;
+      border-radius: 10px;
+      background: gold;
+      cursor: pointer;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas" width="900" height="600"></canvas>
+  <div id="overlay">
+    <div id="message"></div>
+    <button id="restartBtn">Restart</button>
+  </div>
+
+  <!-- SOUND EFFECTS (placeholders for base64) -->
+  <audio id="cheerSound"></audio>
+  <audio id="booSound"></audio>
+  <audio id="pingSound"></audio>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let playerY = canvas.height / 2 - 50;
+    let cpuY = canvas.height / 2 - 50;
+    const paddleHeight = 100, paddleWidth = 15;
+
+    let ballX = canvas.width / 2, ballY = canvas.height / 2;
+    let ballSpeedX = 6.5, ballSpeedY = 3.5;
+    const ballSize = 15;
+
+    let playerScore = 0, cpuScore = 0;
+    const maxScore = 11;
+
+    let gameOver = false;
+    let winner = null;
+
+    let upPressed = false, downPressed = false;
+
+    // CROWD DATA
+    let crowd = [];
+    function initCrowd() {
+      crowd = [];
+      const rows = 5;
+      const cols = 18;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          crowd.push({
+            x: 40 + c * 45,
+            y: 40 + r * 30,
+            color: `hsl(${Math.random()*360},70%,60%)`,
+            animate: false,
+            slump: false,
+            glow: false
+          });
+        }
+      }
+    }
+
+    function drawSeats() {
+      ctx.fillStyle = "#222";
+      ctx.fillRect(0, 0, canvas.width, 180);
+      ctx.fillStyle = "#444";
+      for (let i = 0; i < 5; i++) {
+        ctx.fillRect(0, 30 + i*30, canvas.width, 3);
+      }
+    }
+
+    function drawCrowd() {
+      crowd.forEach(person => {
+        ctx.fillStyle = person.color;
+        if (person.glow) {
+          ctx.shadowBlur = 15;
+          ctx.shadowColor = "gold";
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        let offsetY = 0;
+        if (person.animate) offsetY = Math.sin(Date.now() / 150) * 6;
+        else if (person.slump) offsetY = 10;
+
+        ctx.beginPath();
+        ctx.arc(person.x, person.y + offsetY, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(person.x-4, person.y-2 + offsetY, 3, 0, Math.PI * 2);
+        ctx.arc(person.x+4, person.y-2 + offsetY, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.shadowBlur = 0;
+    }
+
+    function crowdCelebrate() {
+      crowd.forEach(p => { p.animate = true; p.slump = false; });
+      setTimeout(resetCrowd, 1000);
+    }
+    function crowdReact() {
+      crowd.forEach(p => { p.animate = false; p.slump = true; });
+      setTimeout(resetCrowd, 1000);
+    }
+    function crowdWinGlow() {
+      crowd.forEach(p => { p.glow = true; });
+      setTimeout(() => crowd.forEach(p => { p.glow = false; }), 2000);
+    }
+    function resetCrowd() {
+      crowd.forEach(p => { p.animate = false; p.slump = false; });
+    }
+
+    // BALL RESET
+    function resetBall() {
+      ballX = canvas.width / 2;
+      ballY = canvas.height / 2;
+      ballSpeedX = (Math.random() > 0.5 ? 6.5 : -6.5);
+      ballSpeedY = (Math.random() * 4 - 2);
+    }
+
+    // STADIUM BACKGROUND
+    function drawStadium() {
+      ctx.fillStyle = "#333";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawSeats();
+      drawCrowd();
+
+      ctx.fillStyle = "#111";
+      ctx.fillRect(0, 180, canvas.width, canvas.height - 180);
+    }
+
+    // SPOTLIGHTS
+    function drawSpotlights() {
+      const time = Date.now() / 1500;
+      const sway = Math.sin(time) * 120;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 215, 0, 0.25)";
+
+      // left spotlight
+      ctx.beginPath();
+      ctx.moveTo(200 + sway, 0);
+      ctx.lineTo(canvas.width/2 - 50, canvas.height);
+      ctx.lineTo(100 + sway, canvas.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // right spotlight
+      ctx.beginPath();
+      ctx.moveTo(700 - sway, 0);
+      ctx.lineTo(canvas.width/2 + 50, canvas.height);
+      ctx.lineTo(800 - sway, canvas.height);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // TABLE + OBJECTS
+    function drawTable() {
+      ctx.fillStyle = "#005bbb";
+      ctx.fillRect(0, 180, canvas.width, canvas.height - 180);
+      ctx.fillStyle = "white";
+      ctx.fillRect(canvas.width / 2 - 2, 180, 4, canvas.height - 180);
+    }
+    function drawPaddles() {
+      ctx.fillStyle = "white";
+      ctx.fillRect(20, playerY, paddleWidth, paddleHeight);
+      ctx.fillRect(canvas.width - 35, cpuY, paddleWidth, paddleHeight);
+    }
+    function drawBall() {
+      ctx.fillStyle = "pink";
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, ballSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    function drawScores() {
+      ctx.fillStyle = "white";
+      ctx.font = "30px Arial";
+      ctx.fillText(playerScore, canvas.width / 2 - 50, 160);
+      ctx.fillText(cpuScore, canvas.width / 2 + 30, 160);
+    }
+
+    function moveEverything() {
+      if (gameOver) return;
+
+      if (upPressed && playerY > 180) playerY -= 6;
+      if (downPressed && playerY < canvas.height - paddleHeight) playerY += 6;
+
+      let cpuCenter = cpuY + paddleHeight/2;
+      if (cpuCenter < ballY - 35) cpuY += 5;
+      else if (cpuCenter > ballY + 35) cpuY -= 5;
+
+      ballX += ballSpeedX;
+      ballY += ballSpeedY;
+
+      if (ballY < 180 || ballY > canvas.height) ballSpeedY = -ballSpeedY;
+
+      // Player paddle
+      if (ballX - ballSize < 35 && ballY > playerY && ballY < playerY + paddleHeight) {
+        ballSpeedX = -ballSpeedX;
+        let deltaY = ballY - (playerY + paddleHeight / 2);
+        ballSpeedY = deltaY * 0.25;
+        ballSpeedX *= 1.05;
+      } else if (ballX - ballSize < 0) {
+        cpuScore++; crowdReact();
+        if (cpuScore >= maxScore) endGame("CPU");
+        resetBall();
+      }
+
+      // CPU paddle
+      if (ballX + ballSize > canvas.width - 35 && ballY > cpuY && ballY < cpuY + paddleHeight) {
+        ballSpeedX = -ballSpeedX;
+        let deltaY = ballY - (cpuY + paddleHeight / 2);
+        ballSpeedY = deltaY * 0.25;
+        ballSpeedX *= 1.05;
+      } else if (ballX + ballSize > canvas.width) {
+        playerScore++; crowdCelebrate();
+        if (playerScore >= maxScore) { endGame("Player"); crowdWinGlow(); }
+        resetBall();
+      }
+    }
+
+    function drawEverything() {
+      drawStadium();
+      drawSpotlights();
+      drawTable();
+      drawPaddles();
+      drawBall();
+      drawScores();
+    }
+
+    function endGame(who) {
+      gameOver = true;
+      winner = who;
+      const message = document.getElementById("message");
+      const btn = document.getElementByIdy
+      
+      message.innerHTML = who === "Player"
+        ? "🏆 YOU WIN! 🏆<br>Play Again?"
+        : "❌ YOU LOSE ❌<br>Play Again?";
+    }
+
+    function restartGame() {
+      playerScore = 0; cpuScore = 0;
+      gameOver = false; winner = null;
+      document.getElementById("message").innerHTML = "";
+      document.getElementById("restartBtn").style.display = "none";
+      resetBall(); resetCrowd();
+    }
+
+    setInterval(() => { moveEverything(); drawEverything(); }, 1000/60);
+
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && gameOver) restartGame();
+      if (e.key === "ArrowUp") upPressed = true;
+      if (e.key === "ArrowDown") downPressed = true;
+    });
+    window.addEventListener("keyup", e => {
+      if (e.key === "ArrowUp") upPressed = false;
+      if (e.key === "ArrowDown") downPressed = false;
+    });
+
+    document.getElementById("restartBtn").addEventListener("click", restartGame);
+
+    initCrowd();
+  </script>
+</body>
+</html>
